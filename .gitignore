@@ -1,5 +1,8 @@
-target/*
-completions/*
-tests/test_images/*
-# Nix
-result
+/target
+/completions
+/doc/generated
+/tests/test_images
+/packaging/src
+/packaging/pkg
+/packaging/*.tar.*
+/packaging/*.pkg.tar.*

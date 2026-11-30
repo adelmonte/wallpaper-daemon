@@ -150,8 +150,7 @@ impl Daemon {
         let bytes = match stream.recv() {
             Ok(bytes) => bytes,
             Err(e) => {
-                error!("FATAL: cannot read socket: {e}. Exiting...");
-                exit_daemon();
+                error!("failed to read client request: {e}");
                 return;
             }
         };
@@ -215,7 +214,7 @@ impl Daemon {
                     let wallpapers = self.find_wallpapers_by_names(&names);
                     self.stop_animations(&wallpapers);
                     if let Some(mut animator) =
-                        Animator::new(wallpapers, &transition, img, animation)
+                        Animator::new(wallpapers, &transition, img, animation, self.pixel_format)
                     {
                         animator.frame(&mut self.backend, &mut self.objman, self.pixel_format);
                         self.animators.push(animator);
@@ -712,7 +711,7 @@ pub extern "C" fn main(
     }
 
     // create the socket listener and setup the signal handlers
-    // this will also return an error if there is an `awww-daemon` instance already
+    // this will also return an error if there is an `wallpaper-daemon` instance already
     // running
     let listener = SocketWrapper::new(&cli.namespace).unwrap();
     setup_signals();
@@ -739,7 +738,8 @@ pub extern "C" fn main(
 
         // Note: we cannot use rustix::io::retry_on_intr because it makes CTRL-C fail on the
         // terminal
-        match rustix::event::poll(&mut fds, daemon.poll_time.as_ref()) {
+        let timeout = if daemon.paused { None } else { daemon.poll_time };
+        match rustix::event::poll(&mut fds, timeout.as_ref()) {
             Ok(_) => (),
             Err(rustix::io::Errno::INTR | rustix::io::Errno::WOULDBLOCK) => continue,
             Err(e) => panic!("{e}"),
@@ -801,9 +801,12 @@ pub extern "C" fn main(
         if socket_event {
             // See above note about rustix::retry_on_intr
             match rustix::net::accept(&listener.fd) {
-                Ok(stream) => daemon.recv_socket_msg(IpcSocket::new(stream)),
+                Ok(stream) => match IpcSocket::accepted(stream) {
+                    Ok(stream) => daemon.recv_socket_msg(stream),
+                    Err(e) => error!("failed to set up client connection: {e}"),
+                },
                 Err(rustix::io::Errno::INTR | rustix::io::Errno::WOULDBLOCK) => continue,
-                Err(e) => panic!("{e}"),
+                Err(e) => error!("failed to accept client connection: {e}"),
             }
         }
 
@@ -870,7 +873,7 @@ impl SocketWrapper {
         if fs::access(&addr, fs::Access::EXISTS).is_ok() {
             if is_daemon_running(namespace).map_err(|s| s.to_string())? {
                 return Err(
-                    "There is an awww-daemon instance already running on this socket!".to_string(),
+                    "There is an wallpaper-daemon instance already running on this socket!".to_string(),
                 );
             }
             warn!(

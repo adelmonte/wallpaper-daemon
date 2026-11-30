@@ -5,6 +5,7 @@ use common::{
 };
 use waybackend::{Waybackend, objman::ObjectManager, types::ObjectId};
 
+use std::ffi::CString;
 use core::num::NonZeroI32;
 
 mod bump_pool;
@@ -16,7 +17,7 @@ pub use cell::WallpaperCell;
 use crate::{
     WaylandObject,
     wayland::{
-        wl_compositor, wl_region, wl_surface, wp_fractional_scale_manager_v1,
+        wl_compositor, wl_output, wl_region, wl_surface, wp_fractional_scale_manager_v1,
         wp_fractional_scale_v1, wp_viewport, wp_viewporter, zwlr_layer_shell_v1,
         zwlr_layer_surface_v1,
     },
@@ -116,7 +117,7 @@ impl Wallpaper {
             wl_surface,
             Some(output),
             *layer,
-            &format!("awww-daemon{}", daemon.namespace),
+            &format!("wallpaper-daemon{}", daemon.namespace),
         )
         .unwrap();
 
@@ -291,49 +292,40 @@ impl Wallpaper {
                         // SIG_IGN, and posix says that does not generate a zombie process (see
                         // `man 3p _EXIT`
 
-                        unsafe extern "C" {
-                            static environ: *const *const core::ffi::c_char;
+                        let mut args = vec![
+                            "wallpaper".to_string(),
+                            "img".to_string(),
+                            format!("--outputs={output_name}"),
+                            format!("--resize={}", cache.resize),
+                        ];
+                        if let Some(v) = cache.crop_gravity {
+                            args.push(format!("--crop-gravity={v}"));
                         }
+                        args.push(format!("--filter={}", cache.filter));
+                        args.push(format!("--namespace={namespace}"));
+                        args.push("--transition-type=none".to_string());
+                        args.push("--".to_string());
+                        args.push(cache.img_path.to_string());
+                        common::log::debug!("restoring from cache: {args:?}");
 
-                        let crop_gravity_parameters = match cache.crop_gravity {
-                            Some(v) => format!("--crop-gravity={v}"),
-                            None => "".to_string(),
-                        };
-
-                        let cmd = format!(
-                            "exec awww img \
-                            --outputs='{output_name}' \
-                            --resize={} \
-                            {crop_gravity_parameters} \
-                            --filter={} \
-                            --namespace='{namespace}' \
-                            --transition-type=none \
-                            '{}'\0",
-                            cache.resize, cache.filter, cache.img_path
-                        );
-                        common::log::debug!("{}", cmd);
-                        match unsafe { libc::fork() } {
-                            -1 => {
-                                let e = std::io::Error::last_os_error();
-                                error!("fork failed: {}", e);
+                        let args: Result<Vec<CString>, _> = args.into_iter().map(CString::new).collect();
+                        match args {
+                            Err(e) => error!("cached image path is invalid: {e}"),
+                            Ok(args) => {
+                                let mut argv: Vec<*const libc::c_char> = args.iter().map(|a| a.as_ptr()).collect();
+                                argv.push(core::ptr::null());
+                                match unsafe { libc::fork() } {
+                                    -1 => {
+                                        let e = std::io::Error::last_os_error();
+                                        error!("fork failed: {}", e);
+                                    }
+                                    0 => unsafe {
+                                        libc::execvp(argv[0], argv.as_ptr());
+                                        libc::_exit(127);
+                                    },
+                                    _pid => (),
+                                }
                             }
-                            0 => {
-                                let args: [*const libc::c_char; 4] = [
-                                    c"sh".as_ptr().cast(),
-                                    c"-c".as_ptr().cast(),
-                                    cmd.as_ptr().cast(),
-                                    core::ptr::null(),
-                                ];
-                                let ret = unsafe {
-                                    libc::execve(
-                                        c"/bin/sh".as_ptr().cast(),
-                                        args.as_ptr() as *const *const libc::c_char,
-                                        environ as *const _ as *const *const libc::c_char,
-                                    )
-                                };
-                                panic!("execve failed: {}", ret);
-                            }
-                            _pid => (),
                         }
                     }
                     Ok(None) => break 'brk,
@@ -456,7 +448,9 @@ impl Wallpaper {
             wp_fractional_scale_v1::req::destroy(backend, fractional).unwrap();
         }
         zwlr_layer_surface_v1::req::destroy(backend, self.layer_surface).unwrap();
+        wl_surface::req::destroy(backend, self.wl_surface).unwrap();
         self.pool.destroy(backend);
+        wl_output::req::release(backend, self.output).unwrap();
 
         debug!(
             "Destroyed output {} - {}",

@@ -329,6 +329,7 @@ pub fn compress_frames(
     format: PixelFormat,
     filter: FilterType,
     resize: ResizeStrategy,
+    crop_gravity: Option<CropGravity>,
     color: [u8; 4],
 ) -> Result<Vec<(BitPack, Nanos)>, String> {
     let mut compressor = Compressor::new();
@@ -341,7 +342,7 @@ pub fn compress_frames(
     let first_img = Image::from_frame(first, format);
     let first_img = match resize {
         ResizeStrategy::No => img_pad(&first_img, dim, color),
-        ResizeStrategy::Crop => img_resize_crop(&first_img, dim, filter, None)?,
+        ResizeStrategy::Crop => img_resize_crop(&first_img, dim, filter, crop_gravity)?,
         ResizeStrategy::Fit => img_resize_fit(&first_img, dim, filter, color)?,
         ResizeStrategy::Stretch => img_resize_stretch(&first_img, dim, filter)?,
     };
@@ -354,7 +355,7 @@ pub fn compress_frames(
         let img = Image::from_frame(frame, format);
         let img = match resize {
             ResizeStrategy::No => img_pad(&img, dim, color),
-            ResizeStrategy::Crop => img_resize_crop(&img, dim, filter, None)?,
+            ResizeStrategy::Crop => img_resize_crop(&img, dim, filter, crop_gravity)?,
             ResizeStrategy::Fit => img_resize_fit(&img, dim, filter, color)?,
             ResizeStrategy::Stretch => img_resize_stretch(&img, dim, filter)?,
         };
@@ -475,7 +476,7 @@ pub fn img_resize_fit(
         Ok(img.bytes.clone())
     } else {
         // if our image is already scaled to fit, skip resizing it and just pad it directly
-        if img.width == width || img.height == height {
+        if (img.width == width && img.height <= height) || (img.height == height && img.width <= width) {
             return Ok(img_pad(img, dimensions, padding_color));
         }
 

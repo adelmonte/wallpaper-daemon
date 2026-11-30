@@ -4,7 +4,7 @@ use clap::{Parser, ValueEnum};
 use std::path::PathBuf;
 
 fn from_hex(hex: &str) -> Result<[u8; 4], String> {
-    if hex.len() != 6 && hex.len() != 8 {
+    if !hex.is_ascii() || (hex.len() != 6 && hex.len() != 8) {
         return Err(format!(
             "expected 6 or 8 characters in hexadecimal, found {hex}",
         ));
@@ -74,7 +74,7 @@ impl std::str::FromStr for Filter {
             "Lanczos3" => Ok(Self::Lanczos3),
             _ => Err("unrecognized filter. Valid filters are:\n\
                      \tNearest | Bilinear | CatmullRom | Mitchell | Lanczos3\n\
-                     see awww img --help for more details"),
+                     see wallpaper img --help for more details"),
         }
     }
 }
@@ -118,7 +118,7 @@ impl std::str::FromStr for TransitionType {
             "fade" => Ok(Self::Fade),
             _ => Err("unrecognized transition type.\nValid transitions are:\n\
                      \tsimple | fade | left | right | top | bottom | wipe | grow | center | outer | random | wave\n\
-                     see awww img --help for more details"),
+                     see wallpaper img --help for more details"),
         }
     }
 }
@@ -151,16 +151,16 @@ pub enum CliImage {
 }
 
 #[derive(Parser)]
-#[command(version, name = "awww")]
+#[command(version, name = "wallpaper")]
 ///An Answer to your Wayland Wallpaper Woes
 ///
-///Change what your monitors display as a background by controlling the awww daemon at runtime.
+///Change what your monitors display as a background by controlling the wallpaper daemon at runtime.
 ///Supports animated gifs and putting different stuff in different monitors. I also did my best to
 ///make it as resource efficient as possible.
 ///
-///Note `awww` will only work in a compositor that implements the layer-shell protocol. Typically,
+///Note `wallpaper` will only work in a compositor that implements the layer-shell protocol. Typically,
 ///wlr-roots based compositors.
-pub enum Awww {
+pub enum Wallpaper {
     ///Fills the specified outputs with the given color.
     ///
     ///Defaults to filling all outputs with black.
@@ -169,10 +169,10 @@ pub enum Awww {
     ///Restores the last displayed image on the specified outputs.
     Restore(Restore),
 
-    ///Clears the awww cache.
+    ///Clears the wallpaper cache.
     ///
     ///We currently store the address of the last file set as wallpaper for each monitor, as well
-    ///as the animation frames of every gif ever set for a given version of `awww`.
+    ///as the animation frames of every gif ever set for a given version of `wallpaper`.
     ClearCache,
 
     /// Sends an image (or animated gif) for the daemon to display.
@@ -194,7 +194,7 @@ pub enum Awww {
 
     ///Asks the daemon to print output information (names and dimensions).
     ///
-    ///You may use this to find out valid values for the <awww-img --outputs> option. If you want
+    ///You may use this to find out valid values for the <wallpaper-img --outputs> option. If you want
     ///more detailed information about your outputs, I would recommend trying wlr-randr.
     Query(Query),
 
@@ -204,7 +204,7 @@ pub enum Awww {
 
 #[derive(Parser)]
 pub struct Clear {
-    /// Clear all awww-daemon instances (all namespaces)
+    /// Clear all wallpaper-daemon instances (all namespaces)
     #[arg(short, long, default_value = "false")]
     pub all: bool,
 
@@ -216,8 +216,8 @@ pub struct Clear {
 
     /// The daemon's namespace.
     ///
-    /// The resulting namespace will be 'awww-daemon' appended to what you pass in this argument.
-    /// For this to work, you must call `awww-daemon --namespace <custom_namespace>` with the same
+    /// The resulting namespace will be 'wallpaper-daemon' appended to what you pass in this argument.
+    /// For this to work, you must call `wallpaper-daemon --namespace <custom_namespace>` with the same
     /// value you use here.
     ///
     /// You can specify multiple namespaces at once with multiple `--namespaces` arguments. The
@@ -234,14 +234,14 @@ pub struct Clear {
 
 #[derive(Parser)]
 pub struct Toggle {
-    /// Toggle all awww-daemon instances (all namespaces)
+    /// Toggle all wallpaper-daemon instances (all namespaces)
     #[arg(short, long, default_value = "false")]
     pub all: bool,
 
     /// The daemon's namespace.
     ///
-    /// The resulting namespace will be 'awww-daemon' appended to what you pass in this argument.
-    /// For this to work, you must call `awww-daemon --namespace <custom_namespace>` with the same
+    /// The resulting namespace will be 'wallpaper-daemon' appended to what you pass in this argument.
+    /// For this to work, you must call `wallpaper-daemon --namespace <custom_namespace>` with the same
     /// value you use here.
     ///
     /// You can specify multiple namespaces at once with multiple `--namespaces` arguments. The
@@ -252,14 +252,14 @@ pub struct Toggle {
 
 #[derive(Parser)]
 pub struct Pause {
-    /// Pause all awww-daemon instances (all namespaces)
+    /// Pause all wallpaper-daemon instances (all namespaces)
     #[arg(short, long, default_value = "false")]
     pub all: bool,
 
     /// The daemon's namespace.
     ///
-    /// The resulting namespace will be 'awww-daemon' appended to what you pass in this argument.
-    /// For this to work, you must call `awww-daemon --namespace <custom_namespace>` with the same
+    /// The resulting namespace will be 'wallpaper-daemon' appended to what you pass in this argument.
+    /// For this to work, you must call `wallpaper-daemon --namespace <custom_namespace>` with the same
     /// value you use here.
     ///
     /// You can specify multiple namespaces at once with multiple `--namespaces` arguments. The
@@ -270,14 +270,14 @@ pub struct Pause {
 
 #[derive(Parser)]
 pub struct Unpause {
-    /// Unpause all awww-daemon instances (all namespaces)
+    /// Unpause all wallpaper-daemon instances (all namespaces)
     #[arg(short, long, default_value = "false")]
     pub all: bool,
 
     /// The daemon's namespace.
     ///
-    /// The resulting namespace will be 'awww-daemon' appended to what you pass in this argument.
-    /// For this to work, you must call `awww-daemon --namespace <custom_namespace>` with the same
+    /// The resulting namespace will be 'wallpaper-daemon' appended to what you pass in this argument.
+    /// For this to work, you must call `wallpaper-daemon --namespace <custom_namespace>` with the same
     /// value you use here.
     ///
     /// You can specify multiple namespaces at once with multiple `--namespaces` arguments. The
@@ -288,14 +288,14 @@ pub struct Unpause {
 
 #[derive(Parser)]
 pub struct Kill {
-    /// Kill all awww-daemon instances (all namespaces)
+    /// Kill all wallpaper-daemon instances (all namespaces)
     #[arg(short, long, default_value = "false")]
     pub all: bool,
 
     /// The daemon's namespace.
     ///
-    /// The resulting namespace will be 'awww-daemon' appended to what you pass in this argument.
-    /// For this to work, you must call `awww-daemon --namespace <custom_namespace>` with the same
+    /// The resulting namespace will be 'wallpaper-daemon' appended to what you pass in this argument.
+    /// For this to work, you must call `wallpaper-daemon --namespace <custom_namespace>` with the same
     /// value you use here.
     ///
     /// You can specify multiple namespaces at once with multiple `--namespaces` arguments. The
@@ -306,7 +306,7 @@ pub struct Kill {
 
 #[derive(Parser)]
 pub struct Query {
-    /// Query all awww-daemon instances (all namespaces)
+    /// Query all wallpaper-daemon instances (all namespaces)
     #[arg(short, long, default_value = "false")]
     pub all: bool,
 
@@ -316,8 +316,8 @@ pub struct Query {
 
     /// The daemon's namespace.
     ///
-    /// The resulting namespace will be 'awww-daemon' appended to what you pass in this argument.
-    /// For this to work, you must call `awww-daemon --namespace <custom_namespace>` with the same
+    /// The resulting namespace will be 'wallpaper-daemon' appended to what you pass in this argument.
+    /// For this to work, you must call `wallpaper-daemon --namespace <custom_namespace>` with the same
     /// value you use here.
     ///
     /// You can specify multiple namespaces at once with multiple `--namespaces` arguments. The
@@ -374,7 +374,7 @@ impl std::str::FromStr for ResizeStrategy {
             _ => Err(
                 "unrecognized resize strategy. Valid resize strategies are:\n\
                      no | crop | fit | stretch\n\
-                     see awww img --help for more details",
+                     see wallpaper img --help for more details",
             ),
         }
     }
@@ -441,7 +441,7 @@ impl std::str::FromStr for CropGravity {
             _ => Err(format!(
                 "Unrecognized crop gravity '{}'. Valid crop gravity values are:\n\
                      top-left | top | top-right | left | center | right | bottom-left | bottom | bottom-right\n\
-                     see awww img --help for more details",
+                     see wallpaper img --help for more details",
                 s
             )),
         }
@@ -450,13 +450,13 @@ impl std::str::FromStr for CropGravity {
 
 #[derive(Parser)]
 pub struct Restore {
-    /// Restore all awww-daemon instances (all namespaces)
+    /// Restore all wallpaper-daemon instances (all namespaces)
     #[arg(short, long, default_value = "false")]
     pub all: bool,
     /// The daemon's namespace.
     ///
-    /// The resulting namespace will be 'awww-daemon' appended to what you pass in this argument.
-    /// For this to work, you must call `awww-daemon --namespace <custom_namespace>` with the same
+    /// The resulting namespace will be 'wallpaper-daemon' appended to what you pass in this argument.
+    /// For this to work, you must call `wallpaper-daemon --namespace <custom_namespace>` with the same
     /// value you use here.
     ///
     /// You can specify multiple namespaces at once with multiple `--namespaces` arguments. The
@@ -473,7 +473,7 @@ pub struct Restore {
 
 #[derive(Parser)]
 pub struct Img {
-    /// Set the image for all awww-daemon instances (all namespaces)
+    /// Set the image for all wallpaper-daemon instances (all namespaces)
     #[arg(short, long, default_value = "false")]
     pub all: bool,
 
@@ -489,8 +489,8 @@ pub struct Img {
 
     /// The daemon's namespace.
     ///
-    /// The resulting namespace will be 'awww-daemon' appended to what you pass in this argument.
-    /// For this to work, you must call `awww-daemon --namespace <custom_namespace>` with the same
+    /// The resulting namespace will be 'wallpaper-daemon' appended to what you pass in this argument.
+    /// For this to work, you must call `wallpaper-daemon --namespace <custom_namespace>` with the same
     /// value you use here.
     ///
     /// You can specify multiple namespaces at once with multiple `--namespaces` arguments. The
@@ -528,7 +528,7 @@ pub struct Img {
     #[arg(value_parser = from_hex, long, default_value = "000000ff")]
     pub fill_color: [u8; 4],
 
-    ///Filter to use when scaling images (run awww img --help to see options).
+    ///Filter to use when scaling images (run wallpaper img --help to see options).
     ///
     ///Available options are:
     ///
@@ -576,7 +576,7 @@ pub struct Img {
     ///'outer' is the same as grow but the circle shrinks instead of growing.
     ///
     ///Finally, 'random' will select a transition effect at random
-    #[arg(short, long, env = "AWWW_TRANSITION", default_value = "simple")]
+    #[arg(short, long, env = "WALLPAPER_TRANSITION", default_value = "simple")]
     pub transition_type: TransitionType,
 
     ///How fast the transition approaches the new image.
@@ -590,7 +590,7 @@ pub struct Img {
     /// This defaults to 2 when transition-type is 'simple', and 90 otherwise
     #[arg(
         long,
-        env = "AWWW_TRANSITION_STEP",
+        env = "WALLPAPER_TRANSITION_STEP",
         default_value = "90",
         default_value_if("transition_type", "simple", "2")
     )]
@@ -599,7 +599,7 @@ pub struct Img {
     ///How long the transition takes to complete in seconds.
     ///
     ///Note that this doesn't work with the 'simple' transition
-    #[arg(long, env = "AWWW_TRANSITION_DURATION", default_value = "3")]
+    #[arg(long, env = "WALLPAPER_TRANSITION_DURATION", default_value = "3")]
     pub transition_duration: f32,
 
     ///Frame rate for the transition effect.
@@ -608,14 +608,14 @@ pub struct Img {
     ///
     ///Also note this is **different** from the transition-step. That one controls by how much we
     ///approach the new image every frame.
-    #[arg(long, env = "AWWW_TRANSITION_FPS", default_value = "30")]
+    #[arg(long, env = "WALLPAPER_TRANSITION_FPS", default_value = "30")]
     pub transition_fps: u16,
 
     ///This is used for the 'wipe' and 'wave' transitions. It controls the angle of the wipe
     ///
     ///Note that the angle is in degrees, where '0' is right to left and '90' is top to bottom,
     /// and '270' bottom to top
-    #[arg(long, env = "AWWW_TRANSITION_ANGLE", default_value = "45")]
+    #[arg(long, env = "WALLPAPER_TRANSITION_ANGLE", default_value = "45")]
     pub transition_angle: f64,
 
     ///This is only used for the 'grow','outer' transitions. It controls the center of circle
@@ -629,18 +629,18 @@ pub struct Img {
     ///the value can also be an alias which will set the position accordingly):
     /// 'center' | 'top' | 'left' | 'right' | 'bottom' | 'top-left' | 'top-right' | 'bottom-left' |
     /// 'bottom-right'
-    #[arg(long, env = "AWWW_TRANSITION_POS", default_value = "center", value_parser=parse_coords)]
+    #[arg(long, env = "WALLPAPER_TRANSITION_POS", default_value = "center", value_parser=parse_coords)]
     pub transition_pos: CliPosition,
 
     ///bezier curve to use for the transition
     ///https://cubic-bezier.com is a good website to get these values from
     ///
     ///eg: 0.0,0.0,1.0,1.0 for linear animation
-    #[arg(long, env = "AWWW_TRANSITION_BEZIER", default_value = ".54,0,.34,.99", value_parser = parse_bezier)]
+    #[arg(long, env = "WALLPAPER_TRANSITION_BEZIER", default_value = ".54,0,.34,.99", value_parser = parse_bezier)]
     pub transition_bezier: (f32, f32, f32, f32),
 
     ///currently only used for 'wave' transition to control the width and height of each wave
-    #[arg(long, env = "AWWW_TRANSITION_WAVE", default_value = "20,20", value_parser = parse_wave)]
+    #[arg(long, env = "WALLPAPER_TRANSITION_WAVE", default_value = "20,20", value_parser = parse_wave)]
     pub transition_wave: (f32, f32),
 
     /// inverts the y position sent in 'transition_pos' flag

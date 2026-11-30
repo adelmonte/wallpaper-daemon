@@ -140,59 +140,70 @@ impl<'a> CacheEntry<'a> {
     }
 }
 
+/// Everything besides the path, output size and pixel format that changes the cached frames
+#[must_use]
+pub fn animation_variant(resize: &str, crop_gravity: Option<&str>, filter: &str) -> String {
+    format!("{resize}-{}-{filter}", crop_gravity.unwrap_or("center"))
+}
+
 pub(crate) fn store_animation_frames(
     animation: &[u8],
     path: &Path,
     dimensions: (u32, u32),
-    resize: &str,
+    variant: &str,
     pixel_format: PixelFormat,
 ) -> io::Result<()> {
-    let filename = animation_filename(&path, dimensions, resize, pixel_format);
+    let filename = animation_filename(&path, dimensions, variant, pixel_format);
     let mut filepath = cache_dir()?;
     filepath.push_str(&filename);
 
     if fs::access(&filepath, fs::Access::EXISTS).is_ok() {
-        Ok(())
-    } else {
-        let file = fs::open(
-            filepath,
-            fs::OFlags::WRONLY.union(fs::OFlags::CREATE),
-            fs::Mode::WUSR.union(fs::Mode::RUSR),
-        )?;
-        write_all(&file, animation)?;
-        Ok(())
+        return Ok(());
     }
+
+    // write to a temporary file and rename it into place, so an interrupted write never
+    // leaves a truncated cache entry behind
+    let mut tmppath = cache_dir()?;
+    tmppath.push_str(&format!(".{filename}.{}", rustix::process::getpid().as_raw_nonzero()));
+    let file = fs::open(
+        &tmppath,
+        fs::OFlags::WRONLY.union(fs::OFlags::CREATE).union(fs::OFlags::TRUNC),
+        fs::Mode::WUSR.union(fs::Mode::RUSR),
+    )?;
+    if let Err(e) = write_all(&file, animation) {
+        let _ = fs::unlink(&tmppath);
+        return Err(e);
+    }
+    drop(file);
+    fs::rename(&tmppath, &filepath).inspect_err(|_| {
+        let _ = fs::unlink(&tmppath);
+    })
 }
 
 pub fn load_animation_frames<P: Arg>(
     path: &P,
     dimensions: (u32, u32),
-    resize: &str,
+    variant: &str,
     pixel_format: PixelFormat,
 ) -> io::Result<Option<Animation>> {
-    let filename = animation_filename(path, dimensions, resize, pixel_format);
-    let cache_dir = cache_dir()?;
+    let filename = animation_filename(path, dimensions, variant, pixel_format);
+    let mut filepath = cache_dir()?;
+    filepath.push_str(&filename);
 
-    let mut dir = fs::Dir::new(fs::open(&cache_dir, fs::OFlags::RDONLY, fs::Mode::RUSR)?)?;
-    while let Some(entry) = dir.next() {
-        if let Ok(entry) = entry
-            && entry.file_name().to_bytes() == filename.as_bytes()
-        {
-            let fd = fs::openat(
-                dir.fd()?,
-                entry.file_name(),
-                fs::OFlags::RDONLY,
-                fs::Mode::RUSR,
-            )?;
-            let len = rustix::fs::seek(&fd, rustix::fs::SeekFrom::End(0))?;
-            let mmap = Mmap::from_fd(fd, len as usize);
-
-            match Animation::deserialize(&mmap, mmap.slice()) {
-                Some((frames, _)) => return Ok(Some(frames)),
-                None => log::error!("failed to load cached animation frames"),
-            }
+    let fd = match fs::open(&filepath, fs::OFlags::RDONLY, fs::Mode::RUSR) {
+        Ok(fd) => fd,
+        Err(io::Errno::NOENT) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let len = fs::seek(&fd, fs::SeekFrom::End(0))? as usize;
+    if len > 0 {
+        let mmap = Mmap::from_fd(fd, len);
+        if let Some((frames, _)) = Animation::deserialize(&mmap, mmap.slice()) {
+            return Ok(Some(frames));
         }
     }
+    log::error!("discarding corrupt cached animation frames: {}", filepath.display());
+    let _ = fs::unlink(&filepath);
     Ok(None)
 }
 
@@ -315,9 +326,9 @@ fn create_dir(p: &Path) -> io::Result<()> {
 
 fn user_cache_dir() -> io::Result<PathBuf> {
     if let Some(path) = unsafe { crate::getenv(c"XDG_CACHE_HOME") } {
-        Ok(PathBuf::from_iter([path, c"awww"]))
+        Ok(PathBuf::from_iter([path, c"wallpaper-daemon"]))
     } else if let Some(path) = unsafe { crate::getenv(c"HOME") } {
-        Ok(PathBuf::from_iter([path, c".cache", c"awww"]))
+        Ok(PathBuf::from_iter([path, c".cache", c"wallpaper-daemon"]))
     } else {
         Err(io::Errno::NOENT)
     }
@@ -335,16 +346,22 @@ pub(crate) fn cache_dir() -> io::Result<PathBuf> {
 fn animation_filename<P: Arg>(
     path: &P,
     dimensions: (u32, u32),
-    resize: &str,
+    variant: &str,
     pixel_format: PixelFormat,
 ) -> String {
+    let path = path.to_string_lossy();
+    // include the modification time, so that replacing the file invalidates its cache
+    let mtime = fs::stat(path.as_ref())
+        .map(|st| st.st_mtime as i64)
+        .unwrap_or(0);
     format!(
-        "{}__{}x{}_{}_{}",
-        path.to_string_lossy().replace('/', "_"),
+        "{}__{}x{}_{}_{}_{}",
+        path.replace('/', "_"),
         dimensions.0,
         dimensions.1,
-        resize,
+        variant,
         pixel_format,
+        mtime,
     )
 }
 

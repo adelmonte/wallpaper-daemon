@@ -9,43 +9,43 @@ mod imgproc;
 use imgproc::*;
 
 mod cli;
-use cli::{Awww, CliImage, CropGravity, Filter, ResizeStrategy};
+use cli::{Wallpaper, CliImage, CropGravity, Filter, ResizeStrategy};
 
 fn main() -> Result<(), String> {
     common::log::init(common::log::Filter::Trace);
-    let awww = Awww::parse();
+    let wallpaper = Wallpaper::parse();
 
-    let all = match &awww {
-        Awww::Clear(clear) => clear.all,
-        Awww::Restore(restore) => restore.all,
-        Awww::ClearCache => {
+    let all = match &wallpaper {
+        Wallpaper::Clear(clear) => clear.all,
+        Wallpaper::Restore(restore) => restore.all,
+        Wallpaper::ClearCache => {
             return cache::clean().map_err(|e| format!("failed to clean the cache: {e}"));
         }
-        Awww::Img(img) => img.all,
-        Awww::Toggle(toggle) => toggle.all,
-        Awww::Pause(pause) => pause.all,
-        Awww::Unpause(unpause) => unpause.all,
-        Awww::Kill(kill) => kill.all,
-        Awww::Query(query) => query.all,
-        Awww::About(about) => about.json,
+        Wallpaper::Img(img) => img.all,
+        Wallpaper::Toggle(toggle) => toggle.all,
+        Wallpaper::Pause(pause) => pause.all,
+        Wallpaper::Unpause(unpause) => unpause.all,
+        Wallpaper::Kill(kill) => kill.all,
+        Wallpaper::Query(query) => query.all,
+        Wallpaper::About(about) => about.json,
     };
 
     let namespaces = if all {
         IpcSocket::all_namespaces().map_err(|e| e.to_string())?
     } else {
-        match &awww {
-            Awww::Clear(clear) => clear.namespace.clone(),
-            Awww::Restore(restore) => restore.namespace.clone(),
-            Awww::ClearCache => {
+        match &wallpaper {
+            Wallpaper::Clear(clear) => clear.namespace.clone(),
+            Wallpaper::Restore(restore) => restore.namespace.clone(),
+            Wallpaper::ClearCache => {
                 return cache::clean().map_err(|e| format!("failed to clean the cache: {e}"));
             }
-            Awww::Img(img) => img.namespace.clone(),
-            Awww::Toggle(toggle) => toggle.namespace.clone(),
-            Awww::Pause(pause) => pause.namespace.clone(),
-            Awww::Unpause(unpause) => unpause.namespace.clone(),
-            Awww::Kill(kill) => kill.namespace.clone(),
-            Awww::Query(query) => query.namespace.clone(),
-            Awww::About(_about) => Vec::new(),
+            Wallpaper::Img(img) => img.namespace.clone(),
+            Wallpaper::Toggle(toggle) => toggle.namespace.clone(),
+            Wallpaper::Pause(pause) => pause.namespace.clone(),
+            Wallpaper::Unpause(unpause) => unpause.namespace.clone(),
+            Wallpaper::Kill(kill) => kill.namespace.clone(),
+            Wallpaper::Query(query) => query.namespace.clone(),
+            Wallpaper::About(_about) => Vec::new(),
         }
     };
 
@@ -66,17 +66,17 @@ fn main() -> Result<(), String> {
             std::thread::sleep(Duration::from_millis(1));
         }
 
-        if let Some(info) = process_awww_args(&awww, namespace)? {
+        if let Some(info) = process_args(&wallpaper, namespace)? {
             infos.push(info);
         }
     }
 
-    if let Awww::About(ref about) = awww {
+    if let Wallpaper::About(ref about) = wallpaper {
         print_about(about.json);
     }
 
     if !infos.is_empty() {
-        if let Awww::Query(query) = awww
+        if let Wallpaper::Query(query) = wallpaper
             && query.json
         {
             use jzon::{JsonValue, object, stringify_pretty};
@@ -86,7 +86,7 @@ fn main() -> Result<(), String> {
                 for info in infos {
                     let displaying = match info.img {
                         ipc::BgImg::Color(color) => {
-                            object! { color: format!("#{:x}", u32::from_ne_bytes(color)) }
+                            object! { color: format!("#{:02x}{:02x}{:02x}{:02x}", color[0], color[1], color[2], color[3]) }
                         }
                         ipc::BgImg::Img(img) => {
                             object! { image: img.as_ref() }
@@ -115,7 +115,7 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-fn process_awww_args(args: &Awww, namespace: &str) -> Result<Option<Box<[BgInfo]>>, String> {
+fn process_args(args: &Wallpaper, namespace: &str) -> Result<Option<Box<[BgInfo]>>, String> {
     let request = match make_request(args, namespace)? {
         Some(request) => request,
         None => return Ok(None),
@@ -126,12 +126,12 @@ fn process_awww_args(args: &Awww, namespace: &str) -> Result<Option<Box<[BgInfo]
     drop(socket);
     match Answer::receive(bytes) {
         Answer::Info(infos) => {
-            if let Awww::Query(_) = args {
+            if let Wallpaper::Query(_) = args {
                 return Ok(Some(infos));
             }
         }
         Answer::Ok => {
-            if let Awww::Kill(_) = args {
+            if let Wallpaper::Kill(_) = args {
                 #[cfg(debug_assertions)]
                 let tries = 20;
                 #[cfg(not(debug_assertions))]
@@ -156,9 +156,9 @@ fn process_awww_args(args: &Awww, namespace: &str) -> Result<Option<Box<[BgInfo]
     Ok(None)
 }
 
-fn make_request(args: &Awww, namespace: &str) -> Result<Option<RequestSend>, String> {
+fn make_request(args: &Wallpaper, namespace: &str) -> Result<Option<RequestSend>, String> {
     match args {
-        Awww::Clear(c) => {
+        Wallpaper::Clear(c) => {
             let (format, _, _) = get_format_dims_and_outputs(&[], namespace)?;
             let mut color = c.color;
             if format.must_swap_r_and_b_channels() {
@@ -172,13 +172,13 @@ fn make_request(args: &Awww, namespace: &str) -> Result<Option<RequestSend>, Str
                 clear.create_request().map_err(|e| e.to_string())?,
             )))
         }
-        Awww::Restore(restore) => {
+        Wallpaper::Restore(restore) => {
             let requested_outputs = split_cmdline_outputs(&restore.outputs);
             restore_from_cache(&requested_outputs, namespace)?;
             Ok(None)
         }
-        Awww::ClearCache => unreachable!("there is no request for clear-cache"),
-        Awww::Img(img) => {
+        Wallpaper::ClearCache => unreachable!("there is no request for clear-cache"),
+        Wallpaper::Img(img) => {
             let requested_outputs = split_cmdline_outputs(&img.outputs);
             let (format, dims, outputs) =
                 get_format_dims_and_outputs(&requested_outputs, namespace)?;
@@ -195,12 +195,12 @@ fn make_request(args: &Awww, namespace: &str) -> Result<Option<RequestSend>, Str
 
             Ok(Some(RequestSend::Img(img_request)))
         }
-        Awww::Toggle(_) => Ok(Some(RequestSend::Toggle)),
-        Awww::Pause(_) => Ok(Some(RequestSend::Pause)),
-        Awww::Unpause(_) => Ok(Some(RequestSend::Unpause)),
-        Awww::Kill(_) => Ok(Some(RequestSend::Kill)),
-        Awww::Query(_) => Ok(Some(RequestSend::Query)),
-        Awww::About(_) => Ok(None),
+        Wallpaper::Toggle(_) => Ok(Some(RequestSend::Toggle)),
+        Wallpaper::Pause(_) => Ok(Some(RequestSend::Pause)),
+        Wallpaper::Unpause(_) => Ok(Some(RequestSend::Unpause)),
+        Wallpaper::Kill(_) => Ok(Some(RequestSend::Kill)),
+        Wallpaper::Query(_) => Ok(Some(RequestSend::Query)),
+        Wallpaper::About(_) => Ok(None),
     }
 }
 
@@ -275,12 +275,17 @@ fn make_img_request(
 
                     for (&dim, outputs) in dims.iter().zip(outputs) {
                         let animation = if imgbuf.is_animated() {
-                            match cache::load_animation_frames(
-                                &path.clone(),
-                                dim,
-                                resize,
-                                pixel_format,
-                            ) {
+                            let cached = if path == "STDIN" {
+                                Ok(None)
+                            } else {
+                                cache::load_animation_frames(
+                                    &path.clone(),
+                                    dim,
+                                    &cache::animation_variant(resize, crop_gravity_str, filter),
+                                    pixel_format,
+                                )
+                            };
+                            match cached {
                                 Ok(Some(animation)) => Some(animation),
                                 otherwise => {
                                     if let Err(e) = otherwise {
@@ -297,6 +302,7 @@ fn make_img_request(
                                                 pixel_format,
                                                 make_filter(img.filter),
                                                 img.resize,
+                                                img.crop_gravity,
                                                 img.fill_color,
                                             )?
                                             .into_boxed_slice(),
@@ -492,8 +498,8 @@ fn restore_output(output: &str, namespace: &str) -> Result<(), String> {
         .crop_gravity
         .map(|v| CropGravity::from_str(v).unwrap_or_default());
 
-    process_awww_args(
-        &Awww::Img(cli::Img {
+    process_args(
+        &Wallpaper::Img(cli::Img {
             all: false,
             image: cli::parse_image(cache.img_path)?,
             outputs: output.to_string(),

@@ -1,25 +1,25 @@
-awww-pause(1)
+wallpaper-pause(1)
 
 # NAME
-awww-pause
+wallpaper-pause
 
 # SYNOPSIS
-*awww pause*
+*wallpaper pause*
 
 # OPTIONS
 
 *-a*,*--all*
-	Send this command to all active *awww-daemon* namespaces.
+	Send this command to all active *wallpaper-daemon* namespaces.
 
 *-n*,*--namespace* <namespace>
 	Which wayland namespace to send this command to.
 
 	You can specify this option multiple times to send commands to multiple
-	namespaces at once: *awww pause -n <namespace1> -n <namespace 2>*.
+	namespaces at once: *wallpaper pause -n <namespace1> -n <namespace 2>*.
 
-	This affects the name of the *awww-daemon* socket we will use to
+	This affects the name of the *wallpaper-daemon* socket we will use to
 	communicate with. Specifically, our socket name is
-	_${WAYLAND_DISPLAY}-awww-daemon.<specified namespace>.socket_.
+	_${WAYLAND_DISPLAY}-wallpaper-daemon.<specified namespace>.socket_.
 
 	Some compositors can have several different wallpapers per output. This
 	allows you to differentiate between them. Most users will probably not have
@@ -34,7 +34,7 @@ Toggles the pause state of the daemon. A animating gif will become frozen on the
 last rendered frame until the command is run again.
 
 Note that this will only pause the animation rendering of the daemon. It will
-still respond to awww client commands.
+still respond to wallpaper client commands.
 
 # SEE ALSO
-*awww-daemon*(1)
+*wallpaper-daemon*(1)

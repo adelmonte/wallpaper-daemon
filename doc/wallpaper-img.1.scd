@@ -1,15 +1,15 @@
-awww-img(1)
+wallpaper-img(1)
 
 # NAME
-awww-img
+wallpaper-img
 
 # SYNOPSIS
-*awww img* [OPTIONS] <path/to/img>
+*wallpaper img* [OPTIONS] <path/to/img>
 
 # OPTIONS
 
 *-a*,*--all*
-	Send this command to all active *awww-daemon* namespaces.
+	Send this command to all active *wallpaper-daemon* namespaces.
 
 *-f*, *--filter* <FILTER>
 	Filter to use when scaling images
@@ -36,11 +36,11 @@ awww-img
 	Which wayland namespace to send this command to.
 
 	You can specify this option multiple times to send commands to multiple
-	namespaces at once: *awww img -n <namespace1> -n <namespace 2>*.
+	namespaces at once: *wallpaper img -n <namespace1> -n <namespace 2>*.
 
-	This affects the name of the *awww-daemon* socket we will use to
+	This affects the name of the *wallpaper-daemon* socket we will use to
 	communicate with. Specifically, our socket name is
-	_${WAYLAND_DISPLAY}-awww-daemon.<specified namespace>.socket_.
+	_${WAYLAND_DISPLAY}-wallpaper-daemon.<specified namespace>.socket_.
 
 	Some compositors can have several different wallpapers per output. This
 	allows you to differentiate between them. Most users will probably not have
@@ -86,13 +86,13 @@ awww-img
 	Default is _000000_.
 
 *-o*, *--outputs*
-	Comma separated list of outputs to display the image at. Use *awww query* to
+	Comma separated list of outputs to display the image at. Use *wallpaper query* to
 	know which outputs are currently being used.
 
 	If it isn't set, the image is displayed on all outputs.
 
 *-t*, *--transition-type* <TRANSITION_TYPE>
-	\[Environment Variable $AWWW_TRANSITION]
+	\[Environment Variable $WALLPAPER_TRANSITION]
 
 	Sets the type of transition. Default is _simple_, that fades into the new
 	image.
@@ -140,7 +140,7 @@ awww-img
 	Finally, _random_ will select a transition effect at random
 
 *--transition-step* <0-255>
-	\[Environment Variable $AWWW_TRANSITION_STEP]
+	\[Environment Variable $WALLPAPER_TRANSITION_STEP]
 
 	How fast the transition approaches the new image.
 
@@ -159,7 +159,7 @@ awww-img
 	If *transition-type* is _simple_, default is 2.
 
 *--transition-duration* <seconds (can have decimals)>
-	\[Environment Variable $AWWW_TRANSITION_DURATION]
+	\[Environment Variable $WALLPAPER_TRANSITION_DURATION]
 
 	How long the transition takes to complete, in seconds.
 
@@ -168,7 +168,7 @@ awww-img
 	Default is 3.
 
 *--transition-fps* <frames per second (max 255)>
-	\[Environment Variable: $AWWW_TRANSITION_FPS]
+	\[Environment Variable: $WALLPAPER_TRANSITION_FPS]
 
 	Frame rate for the transition effect.
 
@@ -181,7 +181,7 @@ awww-img
 	Default is 30.
 
 *--transition-angle* <angle, in degrees (parsed as a float)>
-	\[Environment Variable: AWWW_TRANSITION_ANGLE]
+	\[Environment Variable: WALLPAPER_TRANSITION_ANGLE]
 
 	This is used for the _wipe_ and _wave_ transitions. It controls the angle of
 	the wipe.
@@ -192,7 +192,7 @@ awww-img
 	Default is 45.
 
 *--transition-pos* <x,y>
-	\[Environment Variable: AWWW_TRANSITION_POS]
+	\[Environment Variable: WALLPAPER_TRANSITION_POS]
 
 	This is only used for the _grow_ and _outer_ transitions. It controls the
 	center of circle (default is _center_).
@@ -217,12 +217,12 @@ awww-img
 	Default is _center_.
 
 *--invert-y* <bool>
-	\[Environment Variable: AWWW_INVERT_Y]
+	\[Environment Variable: WALLPAPER_INVERT_Y]
 
 	inverts the y position sent in *transition_pos* flag
 
 *--transition-bezier* <f1,f2,f3,f4 (all floats)>
-	\[Environment Variable: AWWW_TRANSITION_BEZIER]
+	\[Environment Variable: WALLPAPER_TRANSITION_BEZIER]
 
 	Bezier curve to use for the transition animation. https://cubic-bezier.com
 	is a good website to get these values from.
@@ -232,7 +232,7 @@ awww-img
 	Default is .54,0,.34,.99
 
 *--transition-wave* <width,height (both floats)>
-	\[Environment Variable: AWWW_TRANSITION_WAVE]
+	\[Environment Variable: WALLPAPER_TRANSITION_WAVE]
 
 	Currently only used for _wave_ transition to control the width and height of
 	each wave.
@@ -248,16 +248,16 @@ to read from stdin instead.
 
 # ABOUT THE CACHE
 
-The images sent will be cached at _$XDG_CACHE_HOME/awww_ or _$HOME/.cache/awww_
+The images sent will be cached at _$XDG_CACHE_HOME/wallpaper_ or _$HOME/.cache/wallpaper_
 if $XDG_CACHE_HOME does not exist. In this directory, we create another
-directory corresponding to *awww*s current version number. In there, we have
+directory corresponding to *wallpaper*s current version number. In there, we have
 files that cache the last displayed image and animation frames for animated
 wallpapers. There is one file per output.
 
 As mentioned, the cache will keep preprocessed versions of animations. So, if
 you load a large *gif*, you would only have to pay the price for its processing
 the first time. If you constantly load large *gif*s, this could cause the cache
-to get very big. You can simply run *awww clean-cache* if this happens.
+to get very big. You can simply run *wallpaper clean-cache* if this happens.
 
 # SEE ALSO
-*awww-clear-cache*(1) *awww-daemon*(1) *awww-query*(1)
+*wallpaper-clear-cache*(1) *wallpaper-daemon*(1) *wallpaper-query*(1)

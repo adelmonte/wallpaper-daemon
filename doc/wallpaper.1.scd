@@ -1,10 +1,10 @@
-awww(1)
+wallpaper(1)
 
 # NAME
-awww - An Answer to your Wayland Wallpaper Woes
+wallpaper - An Answer to your Wayland Wallpaper Woes
 
 # SYNOPSIS
-*awww* <COMMAND>
+*wallpaper* <COMMAND>
 
 # COMMANDS
 
@@ -15,7 +15,7 @@ awww - An Answer to your Wayland Wallpaper Woes
 	Restores the last displayed image on the specified outputs
 
 *clear-cache*
-	Deletes the *awww* cache directory
+	Deletes the *wallpaper* cache directory
 
 *img*
 	Sends an image (or animated gif) for the daemon to display
@@ -41,28 +41,28 @@ awww - An Answer to your Wayland Wallpaper Woes
 	Print  version
 
 # DESCRIPTION
-*awww* is a wallpaper manager that lets you change what your monitors display as
-a background by controlling the *awww-daemon* at runtime.
+*wallpaper* is a wallpaper manager that lets you change what your monitors display as
+a background by controlling the *wallpaper-daemon* at runtime.
 
 It supports animated gifs and putting different stuff in different monitors. I
 also did my best to make it as resource efficient as possible.
 
-To start, begin by running *awww-daemon*. That will set up the *awww-daemon*.
-Then, you can send images to be displayed with *awww img*. To kill the daemon,
-use *awww kill*.
+To start, begin by running *wallpaper-daemon*. That will set up the *wallpaper-daemon*.
+Then, you can send images to be displayed with *wallpaper img*. To kill the daemon,
+use *wallpaper kill*.
 
-*Note that awww only works in a compositor that implements the layer-shell
+*Note that wallpaper only works in a compositor that implements the layer-shell
 protocol*. Typically, _wlr-roots_ based compositors.
 
 # FILES
-*awww* will create the following files in your system:
-	- A socket in _${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}-awww-daemon.<specified
+*wallpaper* will create the following files in your system:
+	- A socket in _${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}-wallpaper-daemon.<specified
 	namespace>.socket_,  or
-	_/tmp/awww/${WAYLAND_DISPLAY}-awww-daemon.<specified namespace>.socket_, if
+	_/tmp/wallpaper/${WAYLAND_DISPLAY}-wallpaper-daemon.<specified namespace>.socket_, if
 	$XDG_RUNTIME_DIR is not set.
-	- Cache files in _$XDG_CACHE_HOME/awww_ or _$HOME/.cache/awww_ if
+	- Cache files in _$XDG_CACHE_HOME/wallpaper_ or _$HOME/.cache/wallpaper_ if
 	  $XDG_CACHE_HOME does not exist. These are used to set the wallpaper to the
 	  previous image when a monitor is (re)connected or turned on.
 
 # SEE ALSO
-*awww-daemon*(1) *awww-clear*(1) *awww-img*(1) *awww-kill*(1) *awww-query*(1)
+*wallpaper-daemon*(1) *wallpaper-clear*(1) *wallpaper-img*(1) *wallpaper-kill*(1) *wallpaper-query*(1)

@@ -33,22 +33,40 @@ impl Animator {
         transition: &ipc::Transition,
         img_req: ImgReq,
         animation: Option<ipc::Animation>,
+        pixel_format: PixelFormat,
     ) -> Option<Self> {
-        let ImgReq { img, path, dim, .. } = img_req;
+        let ImgReq {
+            img,
+            path,
+            dim,
+            format,
+        } = img_req;
+
+        if format.channels() != pixel_format.channels() {
+            error!("image has {} channels, but the daemon uses {}", format.channels(), pixel_format.channels());
+            return None;
+        }
+        let expected_len = dim.0 as usize * dim.1 as usize * pixel_format.channels() as usize;
+        if img.bytes().len() != expected_len {
+            error!("image is {} bytes, expected {expected_len} for {}x{}", img.bytes().len(), dim.0, dim.1);
+            return None;
+        }
+
+        wallpapers.retain(|w| {
+            let actual = w.borrow().get_dimensions();
+            if actual != dim {
+                error!(
+                    "image has wrong dimensions! Expect {}x{}, actual {}x{}",
+                    actual.0, actual.1, dim.0, dim.1
+                );
+            }
+            actual == dim
+        });
         if wallpapers.is_empty() {
             return None;
         }
         for w in &mut wallpapers {
             w.borrow_mut().set_img_info(BgImg::Img(path.str().into()));
-        }
-
-        let expect = wallpapers[0].borrow().get_dimensions();
-        if dim != expect {
-            error!(
-                "image has wrong dimensions! Expect {}x{}, actual {}x{}",
-                expect.0, expect.1, dim.0, dim.1
-            );
-            return None;
         }
         let effect = Some(Box::new(Effect::new(transition, dim)));
         Some(Self {
@@ -56,7 +74,7 @@ impl Animator {
             now: crate::clock::get(),
             animator: AnimatorKind::Transition(Transition {
                 effect,
-                fps_nanos: Nanos::from_nanos(1_000_000_000 / transition.fps as u64),
+                fps_nanos: Nanos::from_nanos(1_000_000_000 / transition.fps.max(1) as u64),
                 img,
                 animation,
             }),
@@ -85,6 +103,9 @@ impl Animator {
             animator,
             ..
         } = self;
+        if wallpapers.is_empty() {
+            return true;
+        }
         match animator {
             AnimatorKind::Transition(transition) => {
                 if !transition.frame(backend, objman, wallpapers.as_mut_slice(), pixel_format) {

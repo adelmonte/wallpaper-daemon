@@ -117,12 +117,12 @@ impl ImageRequestBuilder {
             }
         }
 
-        if animation.is_some() && path != "-" {
-            let animation = &self.memory.slice()[animation_start..];
+        if animation.is_some() && path != "STDIN" {
+            let animation = &self.memory.slice()[animation_start..self.len];
             let mut buf = crate::path::PathBuf::new();
             buf.append_str(path.as_str());
             let path = buf.as_path();
-            if let Err(e) = cache::store_animation_frames(animation, path, *dims, resize, *format) {
+            if let Err(e) = cache::store_animation_frames(animation, path, *dims, &cache::animation_variant(resize, crop_gravity, filter), *format) {
                 log::error!("failed storing cache for {}: {e}", path.display());
             }
         }

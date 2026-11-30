@@ -193,7 +193,7 @@ impl Fade {
                     }
                 });
         }
-        self.step = (256.0 * self.seq.now() as f64).trunc() as u16;
+        self.step = (256.0 * self.seq.now() as f64).clamp(0.0, 256.0).trunc() as u16;
         self.seq.advance_to(elapsed(self.start));
         self.seq.finished()
     }
@@ -492,8 +492,8 @@ impl Outer {
                 for line in 0..height {
                     let offset = (dist_center.powi(2) - (center_y as f32 - line as f32).powi(2))
                         .sqrt() as usize;
-                    let col_begin = center_x.saturating_sub(offset) * channels;
-                    let col_end = width.min(center_x + offset) * channels;
+                    let col_begin = width.min(center_x.saturating_sub(offset)) * channels;
+                    let col_end = (width.min(center_x + offset) * channels).max(col_begin);
                     for col in 0..col_begin {
                         let old = unsafe { canvas.get_unchecked_mut(line * stride + col) };
                         let new = unsafe { img.get_unchecked(line * stride + col) };

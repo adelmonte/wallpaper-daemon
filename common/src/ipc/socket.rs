@@ -49,6 +49,14 @@ impl IpcSocket {
         Self { fd }
     }
 
+    /// Wraps a connection accepted by the daemon, with a receive timeout so a client that
+    /// connects and never sends anything cannot stall the daemon
+    pub fn accepted(fd: OwnedFd) -> Result<Self, IpcError> {
+        net::sockopt::set_socket_timeout(&fd, net::sockopt::Timeout::Recv, Some(Duration::from_secs(1)))
+            .context(IpcErrorKind::SetTimeout)?;
+        Ok(Self::new(fd))
+    }
+
     #[must_use]
     pub fn to_fd(self) -> OwnedFd {
         self.fd
@@ -72,10 +80,10 @@ impl IpcSocket {
                 path = Path::from_cstr(final_component);
             }
             runtime.push_cstr(path.as_c_str());
-            runtime.append_cstr(c"-awww-daemon");
+            runtime.append_cstr(c"-wallpaper-daemon");
         } else {
             log::warn!("WAYLAND_DISPLAY variable not set. Defaulting to wayland-0");
-            runtime.push_cstr(c"wayland-0-awww-daemon");
+            runtime.push_cstr(c"wayland-0-wallpaper-daemon");
         }
 
         runtime

@@ -1,25 +1,25 @@
-awww-kill(1)
+wallpaper-kill(1)
 
 # NAME
-awww-kill
+wallpaper-kill
 
 # SYNOPSIS
-*awww kill*
+*wallpaper kill*
 
 # OPTIONS
 
 *-a*,*--all*
-	Send this command to all active *awww-daemon* namespaces.
+	Send this command to all active *wallpaper-daemon* namespaces.
 
 *-n*,*--namespace* <namespace>
 	Which wayland namespace to send this command to.
 
 	You can specify this option multiple times to send commands to multiple
-	namespaces at once: *awww kill -n <namespace1> -n <namespace 2>*.
+	namespaces at once: *wallpaper kill -n <namespace1> -n <namespace 2>*.
 
-	This affects the name of the *awww-daemon* socket we will use to
+	This affects the name of the *wallpaper-daemon* socket we will use to
 	communicate with. Specifically, our socket name is
-	_${WAYLAND_DISPLAY}-awww-daemon.<specified namespace>.socket_.
+	_${WAYLAND_DISPLAY}-wallpaper-daemon.<specified namespace>.socket_.
 
 	Some compositors can have several different wallpapers per output. This
 	allows you to differentiate between them. Most users will probably not have
@@ -39,4 +39,4 @@ problem; it would only cause a warning to be printed next time the daemon is
 initialized.
 
 # SEE ALSO
-*awww-daemon*(1)
+*wallpaper-daemon*(1)

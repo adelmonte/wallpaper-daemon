@@ -41,6 +41,11 @@ pub unsafe fn getenv(env: &core::ffi::CStr) -> Option<&core::ffi::CStr> {
         // SAFETY: environ is composed of null terminated strings, so this should be safe
         let cstr = unsafe { core::ffi::CStr::from_ptr(cptr) };
         if let Some([b'=', value @ ..]) = cstr.to_bytes_with_nul().strip_prefix(env.to_bytes()) {
+            // treat empty variables as unset, so e.g. XDG_CACHE_HOME="" does not yield a
+            // relative path
+            if value == [0] {
+                return None;
+            }
             // SAFETY:
             // value is guaranteed to end in a null byte, since it was
             // created by removing the prefix of another CStr, which would also ends in a null byte

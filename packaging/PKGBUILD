@@ -1,0 +1,52 @@
+# Maintainer: adelmonte
+pkgname=wallpaper-daemon
+pkgver=0.12.2
+pkgrel=1
+pkgdesc='Efficient animated wallpaper daemon for Wayland, controlled at runtime (fork of awww)'
+arch=('x86_64')
+url='https://github.com/adelmonte/wallpaper-daemon'
+license=('GPL-3.0-only')
+depends=('dav1d' 'gcc-libs' 'glibc' 'lz4')
+makedepends=('cargo' 'scdoc' 'wayland' 'wayland-protocols')
+# The repository is private, so the source is a local tarball made with
+#   git archive --prefix=wallpaper-daemon-$pkgver/ -o packaging/wallpaper-daemon-$pkgver.tar.gz v$pkgver
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+options=('!lto')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release --all-features
+  ./doc/gen.sh
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --release --all-features
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 -t "$pkgdir/usr/bin" \
+    target/${CARGO_BUILD_TARGET:-.}/release/wallpaper \
+    target/${CARGO_BUILD_TARGET:-.}/release/wallpaper-daemon
+
+  install -Dm644 completions/wallpaper.bash "$pkgdir/usr/share/bash-completion/completions/wallpaper"
+  install -Dm644 completions/wallpaper.fish "$pkgdir/usr/share/fish/vendor_completions.d/wallpaper.fish"
+  install -Dm644 completions/_wallpaper "$pkgdir/usr/share/zsh/site-functions/_wallpaper"
+  install -Dm644 completions/wallpaper.elv "$pkgdir/usr/share/elvish/lib/wallpaper.elv"
+
+  install -Dm644 -t "$pkgdir/usr/share/man/man1" doc/generated/*.1
+  install -Dm644 contrib/systemd/wallpaper-daemon.service "$pkgdir/usr/lib/systemd/user/wallpaper-daemon.service"
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md CHANGELOG.md
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

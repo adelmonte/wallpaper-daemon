@@ -1,5 +1,5 @@
 [package]
-name = "awww-daemon"
+name = "wallpaper-daemon"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

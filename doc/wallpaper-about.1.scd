@@ -1,10 +1,10 @@
-awww-about(1)
+wallpaper-about(1)
 
 # NAME
-awww-about
+wallpaper-about
 
 # SYNOPSIS
-*awww about* [_OPTIONS_]
+*wallpaper about* [_OPTIONS_]
 
 # OPTIONS
 
@@ -24,7 +24,7 @@ You may use this to find out version information, what static formats are suppor
 
 By default prints information as lines with `:` separating keys from values and values being comma-delimited.
 
-	*awww about*++
+	*wallpaper about*++
 	Version: 0.13.0++
 	Supported static formats: avif, bmp, dds, exr, ff, gif, hdr, ico, jpeg,
 	jxl, png, pnm, qoi, tga, tiff++

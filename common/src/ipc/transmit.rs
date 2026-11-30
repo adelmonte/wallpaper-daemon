@@ -298,10 +298,15 @@ impl IpcSocket {
 
         let mut control = net::RecvAncillaryBuffer::new(&mut ancillary_buf);
 
+        let mut received = false;
         for _ in 0..5 {
             let iov = io::IoSliceMut::new(&mut buf);
             match net::recvmsg(self.as_fd(), &mut [iov], &mut control, RecvFlags::WAITALL) {
-                Ok(_) => break,
+                Ok(msg) if msg.bytes == buf.len() => {
+                    received = true;
+                    break;
+                }
+                Ok(_) => return Err(Errno::BADMSG).context(IpcErrorKind::MalformedMsg),
                 Err(Errno::WOULDBLOCK | Errno::INTR) => {
                     _ = thread::nanosleep(&thread::Timespec {
                         tv_sec: 0,
@@ -310,6 +315,9 @@ impl IpcSocket {
                 }
                 Err(err) => return Err(err).context(IpcErrorKind::Read),
             }
+        }
+        if !received {
+            return Err(Errno::TIMEDOUT).context(IpcErrorKind::Read);
         }
 
         let code = u64::from_ne_bytes(buf[0..8].try_into().unwrap()).try_into()?;
