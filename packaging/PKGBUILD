@@ -11,7 +11,7 @@ makedepends=('cargo' 'scdoc' 'wayland' 'wayland-protocols')
 # The repository is private, so the source is a local tarball made with
 #   git archive --prefix=wallpaper-daemon-$pkgver/ -o packaging/wallpaper-daemon-$pkgver.tar.gz v$pkgver
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('31be737b114ba6a2f7ade0c37c4bc2dc147eb4d48ffd75428e07f829deff3ca6')
 options=('!lto')
 
 prepare() {
