@@ -5,6 +5,7 @@ use common::cache;
 use common::ipc::{self, Answer, BgInfo, IpcSocket, RequestSend};
 use common::mmap::Mmap;
 
+mod hdr;
 mod imgproc;
 use imgproc::*;
 
@@ -161,7 +162,9 @@ fn make_request(args: &Wallpaper, namespace: &str) -> Result<Option<RequestSend>
         Wallpaper::Clear(c) => {
             let (format, _, _) = get_format_dims_and_outputs(&[], namespace)?;
             let mut color = c.color;
-            if format.must_swap_r_and_b_channels() {
+            if format.is_hdr() {
+                color = hdr::color_pixel(color);
+            } else if format.must_swap_r_and_b_channels() {
                 color.swap(0, 2);
             }
             let clear = ipc::ClearSend {
@@ -235,9 +238,13 @@ fn make_img_request(
             for (&dim, outputs) in dims.iter().zip(outputs) {
                 img_req_builder.push(
                     ipc::ImgSend {
-                        img: image::RgbaImage::from_pixel(dim.0, dim.1, image::Rgba(*color))
-                            .to_vec()
-                            .into_boxed_slice(),
+                        img: if pixel_format.is_hdr() {
+                            hdr::color_pixel(*color).repeat((dim.0 * dim.1) as usize).into()
+                        } else {
+                            image::RgbaImage::from_pixel(dim.0, dim.1, image::Rgba(*color))
+                                .to_vec()
+                                .into_boxed_slice()
+                        },
                         path: color_path.clone(),
                         dim,
                         format: pixel_format,
@@ -274,7 +281,8 @@ fn make_img_request(
                     cache_path = path.clone();
 
                     for (&dim, outputs) in dims.iter().zip(outputs) {
-                        let animation = if imgbuf.is_animated() {
+                        // HDR buffers can't hold the 3-byte animation frames: show the first frame
+                        let animation = if imgbuf.is_animated() && !pixel_format.is_hdr() {
                             let cached = if path == "STDIN" {
                                 Ok(None)
                             } else {
@@ -332,6 +340,7 @@ fn make_img_request(
                                 img_resize_stretch(&img_raw, dim, make_filter(img.filter))?
                             }
                         };
+                        let img = if pixel_format.is_hdr() { hdr::pack(&img) } else { img };
 
                         img_req_builder.push(
                             ipc::ImgSend {
@@ -387,6 +396,7 @@ fn make_img_request(
                                 img_resize_stretch(&img_raw, dim, make_filter(img.filter))?
                             }
                         };
+                        let img = if pixel_format.is_hdr() { hdr::pack(&img) } else { img };
                         img_req_builder.push(
                             ipc::ImgSend {
                                 img,

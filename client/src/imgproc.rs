@@ -19,6 +19,24 @@ use crate::cli::{CropGravity, ResizeStrategy};
 
 use super::cli;
 
+/// Bytes per pixel while processing: HDR images are worked on as 16-bit RGBA and only packed to
+/// the daemon's 4-byte format at the end (see [crate::hdr])
+fn work_bpp(format: PixelFormat) -> usize {
+    if format.is_hdr() {
+        8
+    } else {
+        format.channels() as usize
+    }
+}
+
+fn pixel_type(format: PixelFormat) -> PixelType {
+    match work_bpp(format) {
+        3 => PixelType::U8x3,
+        8 => PixelType::U16x4,
+        _ => PixelType::U8x4,
+    }
+}
+
 fn jxl_decode_limits() -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(2 * 1024 * 1024 * 1024);
@@ -168,6 +186,16 @@ impl RasterImage<'_> {
         let width = dynimage.width();
         let height = dynimage.height();
 
+        if format.is_hdr() {
+            let transfer = crate::hdr::detect_transfer(&imgbuf.bytes);
+            return Ok(Image {
+                width,
+                height,
+                format,
+                bytes: crate::hdr::to_pq16(dynimage, transfer),
+            });
+        }
+
         let bytes = {
             let mut img = if format.channels() == 3 {
                 dynimage.into_rgb8().into_raw().into_boxed_slice()
@@ -228,6 +256,14 @@ impl VectorImage<'_> {
             None => return Err("failed to create pixmap to render svg".to_string()),
         };
         resvg::render(tree, transform, &mut pixmap);
+        if format.is_hdr() {
+            return Ok(Image {
+                width,
+                height,
+                format,
+                bytes: crate::hdr::sdr_rgba8_to_pq16(&bytes),
+            });
+        }
         let dynimage =
             DynamicImage::ImageRgba8(image::RgbaImage::from_raw(width, height, bytes).unwrap());
 
@@ -277,11 +313,12 @@ impl Image {
         let width = (width as usize).min(self.width as usize - x);
         let height = (height as usize).min(self.height as usize - y);
 
-        let mut bytes = Vec::with_capacity(width * height * self.format.channels() as usize);
+        let bpp = work_bpp(self.format);
+        let mut bytes = Vec::with_capacity(width * height * bpp);
 
-        let begin = ((y * self.width as usize) + x) * self.format.channels() as usize;
-        let stride = self.width as usize * self.format.channels() as usize;
-        let row_size = width * self.format.channels() as usize;
+        let begin = ((y * self.width as usize) + x) * bpp;
+        let stride = self.width as usize * bpp;
+        let row_size = width * bpp;
 
         for row_index in 0..height {
             let row = begin + row_index * stride;
@@ -304,7 +341,7 @@ impl Image {
 
         let format = match format {
             PixelFormat::Bgr | PixelFormat::Abgr => PixelFormat::Bgr,
-            PixelFormat::Rgb | PixelFormat::Argb => PixelFormat::Rgb,
+            PixelFormat::Rgb | PixelFormat::Argb | PixelFormat::Xbgr2101010 => PixelFormat::Rgb,
         };
 
         let mut bytes = dynimage.into_rgb8().into_raw().into_boxed_slice();
@@ -402,14 +439,15 @@ pub fn make_filter(filter: cli::Filter) -> fast_image_resize::FilterType {
 }
 
 pub fn img_pad(img: &Image, dimensions: (u32, u32), color: [u8; 4]) -> Box<[u8]> {
-    let channels = img.format.channels() as usize;
+    let channels = work_bpp(img.format);
 
     let mut color4 = color.to_owned();
     let mut color3 = [color[0], color[1], color[2]];
-    let color: &mut [u8] = if channels == 3 {
-        &mut color3
-    } else {
-        &mut color4
+    let mut color_hdr = crate::hdr::color_pq16(color);
+    let color: &mut [u8] = match channels {
+        3 => &mut color3,
+        8 => &mut color_hdr,
+        _ => &mut color4,
     };
 
     if img.format.must_swap_r_and_b_channels() {
@@ -491,11 +529,7 @@ pub fn img_resize_fit(
             (width, (img.height as f32 * scale) as u32)
         };
 
-        let pixel_type = if img.format.channels() == 3 {
-            PixelType::U8x3
-        } else {
-            PixelType::U8x4
-        };
+        let pixel_type = pixel_type(img.format);
         let src = match fast_image_resize::images::ImageRef::new(
             img.width,
             img.height,
@@ -533,11 +567,7 @@ pub fn img_resize_stretch(
     let resized_img = if (img.width, img.height) == (width, height) {
         img.bytes.clone()
     } else {
-        let pixel_type = if img.format.channels() == 3 {
-            PixelType::U8x3
-        } else {
-            PixelType::U8x4
-        };
+        let pixel_type = pixel_type(img.format);
 
         let src = match fast_image_resize::images::ImageRef::new(
             img.width,
@@ -573,11 +603,7 @@ pub fn img_resize_crop(
     let resized_img = if (img.width, img.height) == (width, height) {
         img.bytes.clone()
     } else {
-        let pixel_type = if img.format.channels() == 3 {
-            PixelType::U8x3
-        } else {
-            PixelType::U8x4
-        };
+        let pixel_type = pixel_type(img.format);
         let src = match fast_image_resize::images::ImageRef::new(
             img.width,
             img.height,

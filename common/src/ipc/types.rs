@@ -118,6 +118,8 @@ pub enum PixelFormat {
     /// Swap R and B channels at client, must extend pixel with an extra byte when displaying
     /// animations
     Argb = 3,
+    /// 10 bits per channel, PQ-encoded BT.2020 (HDR). Images are converted at the client
+    Xbgr2101010 = 4,
 }
 
 impl fmt::Display for PixelFormat {
@@ -127,6 +129,7 @@ impl fmt::Display for PixelFormat {
             PixelFormat::Rgb => f.write_str("Rgb"),
             PixelFormat::Abgr => f.write_str("Abgr"),
             PixelFormat::Argb => f.write_str("Argb"),
+            PixelFormat::Xbgr2101010 => f.write_str("Xbgr2101010"),
         }
     }
 }
@@ -137,15 +140,23 @@ impl PixelFormat {
     pub const fn channels(&self) -> u8 {
         match self {
             Self::Rgb | Self::Bgr => 3,
-            Self::Abgr | Self::Argb => 4,
+            Self::Abgr | Self::Argb | Self::Xbgr2101010 => 4,
         }
+    }
+
+    /// Whether pixels are packed 10-bit PQ values, which must be blended per pixel rather than
+    /// per byte
+    #[inline]
+    #[must_use]
+    pub const fn is_hdr(&self) -> bool {
+        matches!(self, Self::Xbgr2101010)
     }
 
     #[inline]
     #[must_use]
     pub const fn must_swap_r_and_b_channels(&self) -> bool {
         match self {
-            Self::Bgr | Self::Abgr => false,
+            Self::Bgr | Self::Abgr | Self::Xbgr2101010 => false,
             Self::Rgb | Self::Argb => true,
         }
     }
@@ -155,7 +166,7 @@ impl PixelFormat {
     pub const fn can_copy_directly_onto_wl_buffer(&self) -> bool {
         match self {
             Self::Bgr | Self::Rgb => true,
-            Self::Abgr | Self::Argb => false,
+            Self::Abgr | Self::Argb | Self::Xbgr2101010 => false,
         }
     }
 }
@@ -349,6 +360,7 @@ impl BgInfo {
             0 => PixelFormat::Bgr,
             1 => PixelFormat::Rgb,
             2 => PixelFormat::Abgr,
+            4 => PixelFormat::Xbgr2101010,
             _ => PixelFormat::Argb,
         };
         i += 1;
@@ -572,6 +584,7 @@ impl ImgReq {
             0 => PixelFormat::Bgr,
             1 => PixelFormat::Rgb,
             2 => PixelFormat::Abgr,
+            4 => PixelFormat::Xbgr2101010,
             _ => PixelFormat::Argb,
         };
         i += 1;

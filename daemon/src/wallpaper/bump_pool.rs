@@ -273,5 +273,6 @@ const fn wl_shm_format(pixel_format: PixelFormat) -> wl_shm::Format {
         PixelFormat::Rgb => Format::rgb888,
         PixelFormat::Abgr => Format::abgr8888,
         PixelFormat::Argb => Format::argb8888,
+        PixelFormat::Xbgr2101010 => Format::xbgr2101010,
     }
 }

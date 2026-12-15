@@ -52,6 +52,65 @@ fn change_byte(step: NonZeroU8, old: &mut u8, new: &u8) {
     *old = old.wrapping_add(to_add);
 }
 
+/// Moves every channel in `canvas` at most `step` towards `img`. HDR pixels are packed 10-bit
+/// channels, so they are stepped per pixel (with the step scaled to 10 bits) instead of per byte.
+#[inline(always)]
+fn change_pixels(step: NonZeroU8, hdr: bool, canvas: &mut [u8], img: &[u8]) {
+    if !hdr {
+        for (old, new) in canvas.iter_mut().zip(img) {
+            change_byte(step, old, new);
+        }
+        return;
+    }
+    let step = step.get() as u32 * 4;
+    for (o, n) in canvas.chunks_exact_mut(4).zip(img.chunks_exact(4)) {
+        let old = u32::from_le_bytes([o[0], o[1], o[2], o[3]]);
+        let new = u32::from_le_bytes([n[0], n[1], n[2], n[3]]);
+        if old == new {
+            continue;
+        }
+        let mut out = new & (0b11 << 30);
+        for shift in [0, 10, 20] {
+            let a = (old >> shift) & 0x3ff;
+            let b = (new >> shift) & 0x3ff;
+            let v = if a.abs_diff(b) <= step {
+                b
+            } else if a > b {
+                a - step
+            } else {
+                a + step
+            };
+            out |= v << shift;
+        }
+        o.copy_from_slice(&out.to_le_bytes());
+    }
+}
+
+/// Blends `canvas` towards `img` by `step`/256, per byte or, for HDR, per 10-bit channel
+#[inline(always)]
+fn fade_pixels(step: u16, hdr: bool, canvas: &mut [u8], img: &[u8]) {
+    if !hdr {
+        for (old, new) in canvas.iter_mut().zip(img) {
+            let x = *old as u16 * (256 - step);
+            let y = *new as u16 * step;
+            *old = ((x + y) >> 8) as u8;
+        }
+        return;
+    }
+    let step = step as u32;
+    for (o, n) in canvas.chunks_exact_mut(4).zip(img.chunks_exact(4)) {
+        let old = u32::from_le_bytes([o[0], o[1], o[2], o[3]]);
+        let new = u32::from_le_bytes([n[0], n[1], n[2], n[3]]);
+        let mut out = new & (0b11 << 30);
+        for shift in [0, 10, 20] {
+            let a = (old >> shift) & 0x3ff;
+            let b = (new >> shift) & 0x3ff;
+            out |= ((a * (256 - step) + b * step) >> 8) << shift;
+        }
+        o.copy_from_slice(&out.to_le_bytes());
+    }
+}
+
 struct None;
 impl None {
     fn run(
@@ -147,14 +206,13 @@ impl Simple {
         img: &[u8],
     ) -> bool {
         let step = self.step;
+        let hdr = pixel_format.is_hdr();
         let mut done = true;
         for wallpaper in wallpapers.iter() {
             wallpaper
                 .borrow_mut()
                 .canvas_change(backend, objman, pixel_format, |canvas| {
-                    for (old, new) in canvas.iter_mut().zip(img) {
-                        change_byte(step, old, new);
-                    }
+                    change_pixels(step, hdr, canvas, img);
                     done = done && canvas == img;
                 });
         }
@@ -186,11 +244,7 @@ impl Fade {
             wallpaper
                 .borrow_mut()
                 .canvas_change(backend, objman, pixel_format, |canvas| {
-                    for (old, new) in canvas.iter_mut().zip(img) {
-                        let x = *old as u16 * (256 - self.step);
-                        let y = *new as u16 * self.step;
-                        *old = ((x + y) >> 8) as u8;
-                    }
+                    fade_pixels(self.step, pixel_format.is_hdr(), canvas, img);
                 });
         }
         self.step = (256.0 * self.seq.now() as f64).clamp(0.0, 256.0).trunc() as u16;
@@ -283,6 +337,7 @@ impl Wave {
         };
 
         let channels = pixel_format.channels() as usize;
+        let hdr = pixel_format.is_hdr();
         let offset = self.seq.now() as f64;
         self.seq.advance_to(elapsed(self.start));
 
@@ -308,10 +363,14 @@ impl Wave {
                     } else {
                         (x as usize * channels, stride)
                     };
-                    for col in col_begin..col_end {
-                        let old = unsafe { canvas.get_unchecked_mut(line * stride + col) };
-                        let new = unsafe { img.get_unchecked(line * stride + col) };
-                        change_byte(step, old, new);
+                    if col_begin < col_end {
+                        let row = line * stride;
+                        change_pixels(
+                            step,
+                            hdr,
+                            &mut canvas[row + col_begin..row + col_end],
+                            &img[row + col_begin..row + col_end],
+                        );
                     }
                     let old_x = x;
                     let y = ((height - line) as f64 - center.1 as f64 + scale_y * sin) * b;
@@ -326,11 +385,12 @@ impl Wave {
                     for col in col_begin..col_end {
                         if is_low(col as f64, line as f64, offset) {
                             let i = line * stride + col * channels;
-                            for j in 0..channels {
-                                let old = unsafe { canvas.get_unchecked_mut(i + j) };
-                                let new = unsafe { img.get_unchecked(i + j) };
-                                change_byte(step, old, new);
-                            }
+                            change_pixels(
+                                step,
+                                hdr,
+                                &mut canvas[i..i + channels],
+                                &img[i..i + channels],
+                            );
                         }
                     }
                 }
@@ -396,6 +456,7 @@ impl Grow {
             ..
         } = *self;
         let channels = pixel_format.channels() as usize;
+        let hdr = pixel_format.is_hdr();
 
         for wallpaper in wallpapers.iter() {
             let mut wallpaper = wallpaper.borrow_mut();
@@ -413,10 +474,14 @@ impl Grow {
                         .sqrt() as usize;
                     let col_begin = center_x.saturating_sub(offset) * channels;
                     let col_end = width.min(center_x + offset) * channels;
-                    for col in col_begin..col_end {
-                        let old = unsafe { canvas.get_unchecked_mut(line * stride + col) };
-                        let new = unsafe { img.get_unchecked(line * stride + col) };
-                        change_byte(step, old, new);
+                    if col_begin < col_end {
+                        let row = line * stride;
+                        change_pixels(
+                            step,
+                            hdr,
+                            &mut canvas[row + col_begin..row + col_end],
+                            &img[row + col_begin..row + col_end],
+                        );
                     }
                 }
             });
@@ -481,6 +546,7 @@ impl Outer {
             ..
         } = *self;
         let channels = pixel_format.channels() as usize;
+        let hdr = pixel_format.is_hdr();
         for wallpaper in wallpapers.iter() {
             let mut wallpaper = wallpaper.borrow_mut();
             let dim = wallpaper.get_dimensions();
@@ -494,16 +560,19 @@ impl Outer {
                         .sqrt() as usize;
                     let col_begin = width.min(center_x.saturating_sub(offset)) * channels;
                     let col_end = (width.min(center_x + offset) * channels).max(col_begin);
-                    for col in 0..col_begin {
-                        let old = unsafe { canvas.get_unchecked_mut(line * stride + col) };
-                        let new = unsafe { img.get_unchecked(line * stride + col) };
-                        change_byte(step, old, new);
-                    }
-                    for col in col_end..stride {
-                        let old = unsafe { canvas.get_unchecked_mut(line * stride + col) };
-                        let new = unsafe { img.get_unchecked(line * stride + col) };
-                        change_byte(step, old, new);
-                    }
+                    let row = line * stride;
+                    change_pixels(
+                        step,
+                        hdr,
+                        &mut canvas[row..row + col_begin],
+                        &img[row..row + col_begin],
+                    );
+                    change_pixels(
+                        step,
+                        hdr,
+                        &mut canvas[row + col_end..row + stride],
+                        &img[row + col_end..row + stride],
+                    );
                 }
             });
         }
@@ -526,6 +595,26 @@ fn elapsed(start: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hdr_pixels_converge() {
+        let px = |r: u32, g: u32, b: u32| (r | g << 10 | b << 20 | 0b11 << 30).to_le_bytes();
+        let img: Vec<u8> = [px(1023, 0, 594), px(0, 1023, 1)].concat();
+        let mut canvas: Vec<u8> = [px(0, 1023, 0), px(1023, 0, 1023)].concat();
+        let step = NonZeroU8::new(7).unwrap();
+        let mut steps = 0;
+        while canvas != img {
+            change_pixels(step, true, &mut canvas, &img);
+            steps += 1;
+            assert!(steps <= 1023 / 28 + 1, "did not converge");
+        }
+
+        let mut canvas: Vec<u8> = [px(0, 0, 0), px(0, 0, 0)].concat();
+        fade_pixels(128, true, &mut canvas, &img);
+        assert_eq!(&canvas[..4], &px(511, 0, 297));
+        fade_pixels(256, true, &mut canvas, &img);
+        assert_eq!(canvas, img);
+    }
 
     #[test]
     fn change_byte() {

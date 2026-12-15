@@ -12,15 +12,16 @@ fn main() {
     waybackend_scanner::build_script_generate(
         &[
             WaylandProtocol::Client,
-            WaylandProtocol::System(PathBuf::from_iter(&[
-                "stable",
-                "viewporter",
-                "viewporter.xml",
-            ])),
-            WaylandProtocol::System(PathBuf::from_iter(&[
-                "staging",
-                "fractional-scale",
+            WaylandProtocol::Local(PathBuf::from_iter(&["../", "protocols", "viewporter.xml"])),
+            WaylandProtocol::Local(PathBuf::from_iter(&[
+                "../",
+                "protocols",
                 "fractional-scale-v1.xml",
+            ])),
+            WaylandProtocol::Local(PathBuf::from_iter(&[
+                "../",
+                "protocols",
+                "color-management-v1.xml",
             ])),
             WaylandProtocol::Local(PathBuf::from_iter(&[
                 "../",

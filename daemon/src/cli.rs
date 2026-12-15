@@ -8,6 +8,7 @@ pub struct Cli {
     pub format: Option<PixelFormat>,
     pub quiet: bool,
     pub no_cache: bool,
+    pub hdr: bool,
     pub layer: Layer,
     pub namespace: String,
 }
@@ -16,6 +17,7 @@ impl Cli {
     pub fn new(args: &[*const core::ffi::c_char]) -> Result<Option<Self>, CliError> {
         let mut quiet = false;
         let mut no_cache = false;
+        let mut hdr = false;
         let mut format = None;
         let mut layer = Layer::background;
         let mut namespace = String::new();
@@ -58,6 +60,7 @@ impl Cli {
                     }
                 }
                 b"--no-cache" => no_cache = true,
+                b"--hdr" => hdr = true,
                 b"-q" | b"--quiet" => quiet = true,
                 b"-h" | b"--help" => {
                     let msg = b"\
@@ -93,6 +96,14 @@ Options:
         allows you to differentiate between them. Most users will probably not have
         to set anything in this option.
 
+    --hdr
+        Show wallpapers in HDR: surfaces are tagged as PQ / BT.2020 and drawn with
+        10-bit buffers. HDR images (PQ or HLG AVIF, PNG, JPEG XL) keep their full
+        brightness; SDR images look the same as without this flag. Needs a compositor
+        with wp_color_management_v1 (parametric, PQ, BT.2020) that accepts
+        xbgr2101010 shm buffers; otherwise falls back to SDR with a warning.
+        Animated images show their first frame only. Overrides `--format`.
+
     --no-cache
         Don't search the cache for the last wallpaper for each output.
         Useful if you always want to select which image 'wallpaper' loads manually
@@ -127,6 +138,7 @@ Options:
             format,
             quiet,
             no_cache,
+            hdr,
             layer,
             namespace,
         }))

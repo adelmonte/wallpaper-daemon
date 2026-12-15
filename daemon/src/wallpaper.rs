@@ -56,6 +56,8 @@ pub struct Wallpaper {
     wp_viewport: ObjectId,
     wp_fractional: Option<ObjectId>,
     layer_surface: ObjectId,
+    /// wp_color_management_surface_v1, when the surface is tagged as HDR
+    color_surface: Option<ObjectId>,
 
     width: NonZeroI32,
     height: NonZeroI32,
@@ -89,6 +91,7 @@ impl Wallpaper {
             fractional_scale_manager,
             layer_shell,
             layer,
+            hdr,
             ..
         } = daemon;
 
@@ -102,6 +105,8 @@ impl Wallpaper {
 
         let wl_surface = objman.create(WaylandObject::Surface);
         wl_compositor::req::create_surface(backend, *compositor, wl_surface).unwrap();
+
+        let color_surface = hdr.tag_surface(backend, objman, wl_surface);
 
         let region = objman.create(WaylandObject::Region);
         wl_compositor::req::create_region(backend, *compositor, region).unwrap();
@@ -171,6 +176,7 @@ impl Wallpaper {
             wp_viewport,
             wp_fractional,
             layer_surface,
+            color_surface,
             width: NonZeroI32::new(4).unwrap(),
             height: NonZeroI32::new(4).unwrap(),
             scale_factor,
@@ -202,6 +208,18 @@ impl Wallpaper {
                 BgImg::Img(img) => BgImg::Img(img.clone()),
             },
             pixel_format,
+        }
+    }
+
+    /// Tags an already created surface as HDR, if it isn't yet
+    pub fn tag_hdr(
+        &mut self,
+        backend: &mut Waybackend,
+        objman: &mut ObjectManager<WaylandObject>,
+        hdr: &crate::hdr::Hdr,
+    ) {
+        if self.color_surface.is_none() {
+            self.color_surface = hdr.tag_surface(backend, objman, self.wl_surface);
         }
     }
 
@@ -443,6 +461,10 @@ impl Wallpaper {
     pub fn destroy(&mut self, backend: &mut Waybackend) {
         // Careful not to panic here, since we call this on drop
 
+        if let Some(color_surface) = self.color_surface {
+            crate::wayland::wp_color_management_surface_v1::req::destroy(backend, color_surface)
+                .unwrap();
+        }
         wp_viewport::req::destroy(backend, self.wp_viewport).unwrap();
         if let Some(fractional) = self.wp_fractional {
             wp_fractional_scale_v1::req::destroy(backend, fractional).unwrap();

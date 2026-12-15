@@ -8,6 +8,7 @@
 mod animations;
 mod cli;
 mod clock;
+mod hdr;
 mod output_info;
 mod systemd;
 mod wallpaper;
@@ -42,7 +43,7 @@ macro_rules! match_enum_with_interface {
         match $object {
             $(
                 $variant => {
-                    if let Err(e) = $interface::event(&mut $handler, &mut $msgs) {
+                    if let Err(e) = $interface::event(&mut *$handler, &mut $msgs) {
                         warn!("failed to dispatch event handler: {e}");
                         continue;
                     }
@@ -83,6 +84,7 @@ struct Daemon {
     use_cache: bool,
     paused: bool,
     fractional_scale_manager: Option<ObjectId>,
+    hdr: hdr::Hdr,
 
     /// Outputs whose wallpapers are yet to be created. We only create a wallpaper after receiving
     /// the 'done' event from wl_output.
@@ -110,6 +112,7 @@ impl Daemon {
         let layer_shell = objman.get_first(WaylandObject::LayerShell).unwrap();
         let viewporter = objman.get_first(WaylandObject::Viewporter).unwrap();
         let fractional_scale_manager = objman.get_first(WaylandObject::FractionalScaler);
+        let hdr = hdr::Hdr::new(args.hdr, objman.get_first(WaylandObject::ColorManager));
 
         pending_outputs.shrink_to_fit();
 
@@ -129,6 +132,7 @@ impl Daemon {
             use_cache: !args.no_cache,
             paused: false,
             fractional_scale_manager,
+            hdr,
             pending_outputs,
             poll_time: None,
         }
@@ -323,6 +327,17 @@ impl Daemon {
         self.stop_animations(&to_stop);
     }
 
+    fn hdr_description_ready(&mut self, desc: ObjectId) {
+        if self.hdr.description_ready(&mut self.backend, desc) {
+            self.pixel_format = PixelFormat::Xbgr2101010;
+            for wallpaper in &self.wallpapers {
+                wallpaper
+                    .borrow_mut()
+                    .tag_hdr(&mut self.backend, &mut self.objman, &self.hdr);
+            }
+        }
+    }
+
     fn stop_animations(&mut self, wallpapers: &[WallpaperCell]) {
         for animator in &mut self.animators {
             animator
@@ -389,6 +404,10 @@ impl wayland::wl_shm::EvHandler for Daemon {
         // it would cause a compositor crash.
         match format {
             Format::argb8888 => debug!("available shm format: Argb"),
+            Format::xbgr2101010 => {
+                debug!("available shm format: Xbgr2101010");
+                self.hdr.set_shm_10bit();
+            }
             Format::abgr8888 => {
                 debug!("available shm format: Xbgr");
                 //if !self.forced_shm_format && self.pixel_format == PixelFormat::Argb {
@@ -604,6 +623,62 @@ impl wayland::wp_fractional_scale_v1::EvHandler for Daemon {
     }
 }
 
+impl wayland::wp_color_manager_v1::EvHandler for Daemon {
+    fn supported_intent(
+        &mut self,
+        _: ObjectId,
+        render_intent: wayland::wp_color_manager_v1::RenderIntent,
+    ) {
+        self.hdr.supported_intent(render_intent);
+    }
+
+    fn supported_feature(&mut self, _: ObjectId, feature: wayland::wp_color_manager_v1::Feature) {
+        self.hdr.supported_feature(feature);
+    }
+
+    fn supported_tf_named(
+        &mut self,
+        _: ObjectId,
+        tf: wayland::wp_color_manager_v1::TransferFunction,
+    ) {
+        self.hdr.supported_tf(tf);
+    }
+
+    fn supported_primaries_named(
+        &mut self,
+        _: ObjectId,
+        primaries: wayland::wp_color_manager_v1::Primaries,
+    ) {
+        self.hdr.supported_primaries(primaries);
+    }
+
+    fn done(&mut self, _: ObjectId) {
+        self.hdr.manager_done(&mut self.backend, &mut self.objman);
+    }
+}
+
+impl wayland::wp_image_description_v1::EvHandler for Daemon {
+    fn failed(
+        &mut self,
+        sender_id: ObjectId,
+        _cause: wayland::wp_image_description_v1::Cause,
+        msg: &str,
+    ) {
+        self.hdr.description_failed(sender_id, msg);
+    }
+
+    fn ready(&mut self, sender_id: ObjectId, _identity: u32) {
+        self.hdr_description_ready(sender_id);
+    }
+
+    fn ready2(&mut self, sender_id: ObjectId, _identity_hi: u32, _identity_lo: u32) {
+        self.hdr_description_ready(sender_id);
+    }
+}
+
+impl wayland::wp_color_management_surface_v1::EvHandler for Daemon {}
+impl wayland::wp_image_description_creator_params_v1::EvHandler for Daemon {}
+
 impl wayland::wp_viewporter::EvHandler for Daemon {}
 impl wayland::wp_viewport::EvHandler for Daemon {}
 impl wayland::wp_fractional_scale_manager_v1::EvHandler for Daemon {}
@@ -633,6 +708,12 @@ enum WaylandObject {
     // Fractional Scaling
     FractionalScaler,
     FractionalScale,
+
+    // Color management (HDR)
+    ColorManager,
+    ColorSurface,
+    ImageDescCreator,
+    ImageDesc,
 }
 
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -702,6 +783,7 @@ pub extern "C" fn main(
                 (zwlr_layer_shell_v1, LayerShell),
                 (wp_viewporter, Viewporter),
                 (wp_fractional_scale_manager_v1, FractionalScaler),
+                (wp_color_manager_v1, ColorManager),
             );
         },
     ) {
@@ -719,15 +801,19 @@ pub extern "C" fn main(
     // use the initializer to create the Daemon, then drop it to free up the memory
     let mut daemon = Daemon::new(backend, objman, cli, pending_outputs);
 
+    // Settle HDR before serving clients, so they never get images in the wrong pixel format
+    while daemon.hdr.is_pending() && !should_daemon_exit() {
+        daemon.backend.flush().unwrap();
+        dispatch_wayland(&mut daemon, &mut receiver);
+    }
+
     if let Err(e) = systemd::notify() {
         error!("Error sending status update to systemd: {e}");
     }
 
     // main loop
     while !should_daemon_exit() {
-        use WaylandObject::*;
         use rustix::event::{PollFd, PollFlags};
-        use wayland::*;
 
         daemon.backend.flush().unwrap();
 
@@ -751,51 +837,7 @@ pub extern "C" fn main(
         let socket_event = !fds[1].revents().is_empty();
 
         if wayland_event {
-            let mut msgs = receiver.recv(&daemon.backend.wayland_fd).unwrap();
-            while let Some(sender_id) = msgs.next() {
-                let sender_id = match sender_id {
-                    Ok(sender_id) => sender_id,
-                    Err(_) => {
-                        warn!(
-                            "received an event for a null object from the server. This should be impossible."
-                        );
-                        continue;
-                    }
-                };
-                let sender = match daemon.objman.get(sender_id) {
-                    Some(obj) => obj,
-                    None => {
-                        warn!("received an event for an unknown object");
-                        continue;
-                    }
-                };
-
-                // Use our custom macro that handles errors gracefully instead of panicking.
-                // This prevents crashes when the compositor advertises protocol enum values
-                // (e.g., DRM formats) that waybackend doesn't recognize.
-                match_enum_with_interface!(
-                    daemon,
-                    sender,
-                    msgs,
-                    (Display, wl_display),
-                    (Registry, wl_registry),
-                    (Callback, wl_callback),
-                    (Compositor, wl_compositor),
-                    (Shm, wl_shm),
-                    (ShmPool, wl_shm_pool),
-                    (Buffer, wl_buffer),
-                    (Surface, wl_surface),
-                    (Region, wl_region),
-                    (Output, wl_output),
-                    (LayerShell, zwlr_layer_shell_v1),
-                    (LayerSurface, zwlr_layer_surface_v1),
-                    (Viewporter, wp_viewporter),
-                    (Viewport, wp_viewport),
-                    (FractionalScaler, wp_fractional_scale_manager_v1),
-                    (FractionalScale, wp_fractional_scale_v1),
-                );
-            }
-            daemon.commit_pending_surface_changes();
+            dispatch_wayland(&mut daemon, &mut receiver);
         }
 
         if socket_event {
@@ -819,6 +861,61 @@ pub extern "C" fn main(
     drop(listener);
     info!("Goodbye!");
     0
+}
+
+fn dispatch_wayland(daemon: &mut Daemon, receiver: &mut waybackend::wire::Receiver) {
+    use WaylandObject::*;
+    use wayland::*;
+
+    let mut msgs = receiver.recv(&daemon.backend.wayland_fd).unwrap();
+    while let Some(sender_id) = msgs.next() {
+        let sender_id = match sender_id {
+            Ok(sender_id) => sender_id,
+            Err(_) => {
+                warn!(
+                    "received an event for a null object from the server. This should be impossible."
+                );
+                continue;
+            }
+        };
+        let sender = match daemon.objman.get(sender_id) {
+            Some(obj) => obj,
+            None => {
+                warn!("received an event for an unknown object");
+                continue;
+            }
+        };
+
+        // Use our custom macro that handles errors gracefully instead of panicking.
+        // This prevents crashes when the compositor advertises protocol enum values
+        // (e.g., DRM formats) that waybackend doesn't recognize.
+        match_enum_with_interface!(
+            daemon,
+            sender,
+            msgs,
+            (Display, wl_display),
+            (Registry, wl_registry),
+            (Callback, wl_callback),
+            (Compositor, wl_compositor),
+            (Shm, wl_shm),
+            (ShmPool, wl_shm_pool),
+            (Buffer, wl_buffer),
+            (Surface, wl_surface),
+            (Region, wl_region),
+            (Output, wl_output),
+            (LayerShell, zwlr_layer_shell_v1),
+            (LayerSurface, zwlr_layer_surface_v1),
+            (Viewporter, wp_viewporter),
+            (Viewport, wp_viewport),
+            (FractionalScaler, wp_fractional_scale_manager_v1),
+            (FractionalScale, wp_fractional_scale_v1),
+            (ColorManager, wp_color_manager_v1),
+            (ColorSurface, wp_color_management_surface_v1),
+            (ImageDescCreator, wp_image_description_creator_params_v1),
+            (ImageDesc, wp_image_description_v1),
+        );
+    }
+    daemon.commit_pending_surface_changes();
 }
 
 fn setup_signals() {
